@@ -302,6 +302,8 @@
     text-decoration:none; color:var(--ink);
   }
   .link-card img{ width:52px; height:52px; border-radius:9px; object-fit:contain; border:1px solid var(--line); background:#fff; }
+  .link-card .lc-icon{ width:52px; height:52px; border-radius:12px; background:var(--bloom); color:#fff; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+  .link-card .lc-icon svg{ width:26px; height:26px; }
   .link-card .lc-text{ flex:1; }
   .link-card .lc-text .lc-title{ font-weight:600; font-size:14px; margin-bottom:2px;}
   .link-card .lc-text .lc-sub{ font-size:12px; color:var(--ink-soft); }
@@ -798,7 +800,7 @@ const SECTIONS = [
       linkSub: "Anleitung öffnen"
     },
     link: LINKS.manual,
-    linkImg: IMG.qr_manual
+    linkIcon: "wash" // icon instead of picture (was: linkImg: IMG.qr_manual)
   },
   {
     id: "tips",
@@ -991,7 +993,7 @@ function buildNavList() {
     const btn = document.createElement("button");
     btn.className = sec.id === currentSectionId ? "current" : "";
     btn.innerHTML = `<span class="dot"></span>${c.title}`;
-    btn.addEventListener("click", () => { openSection(sec.id); closeNav(); });
+    btn.addEventListener("click", () => openSectionFromNav(sec.id));
     li.appendChild(btn);
     list.appendChild(li);
   });
@@ -1143,7 +1145,7 @@ function renderDetail(sec) {
     a.target = "_blank";
     a.rel = "noopener";
     a.innerHTML = `
-      <img src="${sec.linkImg}" alt="QR code">
+      ${sec.linkIcon ? `<div class="lc-icon">${ICONS[sec.linkIcon]}</div>` : `<img src="${sec.linkImg}" alt="">`}
       <div class="lc-text">
         <div class="lc-title">${c.linkTitle}</div>
         <div class="lc-sub">${c.linkSub}</div>
@@ -1160,33 +1162,63 @@ function showScreen(id) {
   document.getElementById(id).classList.add("active");
 }
 
-function goLanding() {
+// --- Screen rendering (no history changes) ---
+function showLanding() {
   currentSectionId = null;
   showScreen("screen-landing");
 }
-
-function goHome() {
+function showHome() {
   buildHomeGrid();
   currentSectionId = null;
   showScreen("screen-home");
 }
-
-function openSection(id) {
+function showSection(id) {
   const sec = SECTIONS.find(s => s.id === id);
-  if (!sec) return;
+  if (!sec) return showHome();
   currentSectionId = id;
   renderDetail(sec);
   showScreen("screen-detail");
+  window.scrollTo(0, 0);
+}
+function showNav(open) {
+  if (open) buildNavList();
+  document.getElementById("nav-scrim").classList.toggle("open", open);
+  document.getElementById("nav-panel").classList.toggle("open", open);
 }
 
-function openNav() {
-  buildNavList();
-  document.getElementById("nav-scrim").classList.add("open");
-  document.getElementById("nav-panel").classList.add("open");
+// --- Browser history: the phone's Back button moves between screens ---
+// Each screen is a history entry, so Back from a section returns to the
+// home page (and Back with the menu open just closes the menu).
+function applyState(st) {
+  st = st || { screen: "home" };
+  if (st.screen === "detail") showSection(st.id);
+  else if (st.screen === "landing") showLanding();
+  else showHome();
+  showNav(!!st.nav);
 }
+function navigate(st, replace) {
+  try { history[replace ? "replaceState" : "pushState"](st, ""); } catch (e) {}
+  applyState(st);
+}
+window.addEventListener("popstate", e => applyState(e.state));
+
+function goLanding() { navigate({ screen: "landing" }); }
+function goHome() {
+  const st = history.state;
+  if (st && st.screen === "detail" && st.fromHome) history.back();   // same as phone Back
+  else navigate({ screen: "home" }, st && st.screen === "detail");
+}
+function openSection(id) { navigate({ screen: "detail", id, fromHome: true }); }
+function openSectionFromNav(id) {
+  // Replace the "menu open" entry, so Back from the section goes to home
+  const st = history.state || {};
+  const fromHome = st.screen !== "detail" || !!st.fromHome;
+  navigate({ screen: "detail", id, fromHome }, true);
+}
+function openNav() { navigate(Object.assign({}, history.state || { screen: "home" }, { nav: true })); }
 function closeNav() {
-  document.getElementById("nav-scrim").classList.remove("open");
-  document.getElementById("nav-panel").classList.remove("open");
+  if (history.state && history.state.nav) history.back();
+  else showNav(false);
 }
 
 function setLang(l) {
@@ -1242,10 +1274,11 @@ if (LANGS.includes(savedLang)) {
   lang = savedLang;
   applyStaticI18n();
   markRememberedLang();
-  goHome();
+  navigate({ screen: "home" }, true);
 } else {
   lang = "en";
   applyStaticI18n();
+  navigate({ screen: "landing" }, true);
 }
 </script>
 </body>
